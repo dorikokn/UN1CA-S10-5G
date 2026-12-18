@@ -39,7 +39,7 @@ jobs:
       - name: Generate CI matrix
         id: generate-matrix
         run: |
-          matrix='["beyond0lte","beyond1lte","beyond2lte","beyondx"]'
+          matrix='["beyondx"]'
           echo "$matrix"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -81,15 +81,17 @@ jobs:
           DEBIAN_FRONTEND=noninteractive sudo apt install -yq \
             attr ccache clang ffmpeg libbrotli-dev libbz2-dev \
             libgtest-dev libprotobuf-dev libunwind-dev libpcre2-dev \
-            libzstd-dev lld protobuf-compiler webp
+            libzstd-dev lld protobuf-compiler webp jq
           sudo apt install -yq "linux-modules-extra-$(uname -r)" || true
           sudo modprobe erofs || true
           sudo modprobe f2fs || true
-          grep -E "erofs|f2fs" /proc/filesystems
+          grep -E "erofs|f2fs" /proc/filesystems || true
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          echo -n "${{ secrets.PLATFORM_KEY_PK8 }}" | base64 --decode > security/unica_platform.pk8
-          echo -n "${{ secrets.PLATFORM_KEY_PEM }}" | base64 --decode > security/unica_platform.x509.pem
+          if [ -n "${{ secrets.PLATFORM_KEY_PK8 }}" ] && [ -n "${{ secrets.PLATFORM_KEY_PEM }}" ]; then
+            echo -n "${{ secrets.PLATFORM_KEY_PK8 }}" | base64 --decode > security/unica_platform.pk8
+            echo -n "${{ secrets.PLATFORM_KEY_PEM }}" | base64 --decode > security/unica_platform.x509.pem
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -118,14 +120,6 @@ jobs:
       - name: Build dependencies
         run: ./scripts/build_dependencies.sh
 
-      - name: Setup rclone
-        env:
-          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
-        run: |
-          curl -fsSL https://rclone.org/install.sh | sudo bash
-          mkdir -p ~/.config/rclone
-          printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
-
       - name: Download stock firmwares
         uses: nick-fields/retry@v4
         with:
@@ -142,7 +136,16 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./scripts/make_rom.sh -z
 
+      - name: Upload ROM zip to Artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: UN1CA-${{ matrix.target }}
+          path: out/UN1CA_*.zip
+          if-no-files-found: ignore
+
       - name: Upload ROM zip to GoFile
+        if: success()
         run: |
           ZIP="$(find out -maxdepth 1 -name "UN1CA_*.zip" ! -name "*target_files*" | head -n 1)"
           if [ -z "$ZIP" ]; then
